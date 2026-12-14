@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Store.Domain.Catalog;
 using Store.Domain.Orders;
@@ -13,7 +14,7 @@ namespace Store.Infrastructure.Persistence;
 /// Applies migrations, creates the admin roles and the first owner account,
 /// and (in development) fills an empty store with demo products and orders.
 /// </summary>
-public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager<IdentityRole> roles, IConfiguration config, ILogger<DbSeeder> log)
+public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager<IdentityRole> roles, IConfiguration config, IHostEnvironment env, ILogger<DbSeeder> log)
 {
     public async Task SeedAsync(bool demoData)
     {
@@ -79,6 +80,7 @@ public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager
     /// </summary>
     private async Task EnsureDevAdminAsync()
     {
+        if (!env.IsDevelopment()) return; // never online, even if the settings are copied into another file
         var userName = config["Seed:DevAdminUserName"];
         var password = config["Seed:DevAdminPassword"];
         if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password)) return;

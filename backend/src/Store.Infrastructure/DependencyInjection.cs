@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Store.Application.Abstractions;
 using Store.Infrastructure.Files;
 using Store.Infrastructure.Identity;
@@ -12,15 +13,16 @@ namespace Store.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration config, IHostEnvironment env)
     {
         services.AddDbContext<AppDbContext>(o => o.UseSqlServer(
             config.GetConnectionString("Store"),
             sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
-        // Development only (appsettings.Development.json) so the temporary admin/admin login works; never set it in production.
-        var devPasswords = config.GetValue("Identity:DevPasswords", false);
+        // Development only (appsettings.Development.json) so the temporary admin/admin login works.
+        // Ignored in any other environment, even if the setting is copied into another settings file.
+        var devPasswords = env.IsDevelopment() && config.GetValue("Identity:DevPasswords", false);
         services.AddIdentityCore<AdminUser>(o =>
             {
                 o.Password.RequiredLength = devPasswords ? 1 : 8;

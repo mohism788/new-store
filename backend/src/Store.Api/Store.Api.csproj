@@ -15,6 +15,25 @@
     </PackageReference>
   </ItemGroup>
 
+  <!--
+    appsettings.Local.json holds this machine's or server's secrets and is not in git.
+    When it exists, publish it with the app (Visual Studio Web Deploy, see DEPLOY.md).
+  -->
+  <ItemGroup Condition="Exists('appsettings.Local.json')">
+    <Content Update="appsettings.Local.json" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    The example file is documentation only; never publish it.
+    Photos uploaded on this computer stay here: the server keeps its own wwwroot/uploads (demo photos in wwwroot/seed are published).
+  -->
+  <ItemGroup>
+    <Content Update="appsettings.Local.example.json" CopyToPublishDirectory="Never" CopyToOutputDirectory="Never" />
+    <Content Update="wwwroot\uploads\**" CopyToPublishDirectory="Never" />
+    <!-- Development settings (incl. the temporary admin) stay on this computer. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Store.Infrastructure\Store.Infrastructure.csproj" />
   </ItemGroup>

@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Store.Api.Infrastructure;
 using Store.Application;
@@ -8,8 +10,34 @@ using Store.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Secrets for this machine or server (database password, owner account) live in appsettings.Local.json,
+// which git ignores. Loaded last so it wins over appsettings.json and appsettings.{Environment}.json.
+// See appsettings.Local.example.json and DEPLOY.md.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
+// Product photo uploads go to wwwroot/uploads. git doesn't keep that folder and a fresh server won't have it,
+// so make sure it exists before the static file server starts.
+Directory.CreateDirectory(Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads"));
+
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+
+// Online, requests reach the API through proxies (Vercel's rewrite, then the host's IIS). Without this every
+// visitor would look like the proxy's address, so they'd all share one login/order rate limit.
+// The proxy addresses are not fixed, so we trust X-Forwarded-For from any sender, up to two hops.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+    o.ForwardLimit = 2;
+});
+
+// Keep the keys that protect the sign-in cookie on disk, so admins stay signed in when shared hosting
+// restarts or recycles the app.
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys")))
+    .SetApplicationName("Softly");
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -46,6 +74,7 @@ builder.Services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+app.UseForwardedHeaders(); // first, so everything after sees the visitor's real address
 
 using (var scope = app.Services.CreateScope())
 {

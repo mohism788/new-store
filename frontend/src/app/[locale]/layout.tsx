@@ -15,6 +15,10 @@ import { fontVariables } from "../fonts";
 import "../globals.css";
 
 
+// Store pages are rendered when visited, not at build time, so the site builds (e.g. on Vercel) even when the API
+// is asleep or not deployed yet. API answers are still cached for a short time (see `revalidate` in lib/api.ts).
+export const dynamic = "force-dynamic";
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }

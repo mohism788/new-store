@@ -7,6 +7,9 @@ obj/
 # Uploaded product photos (keep the folder, not the files)
 backend/src/Store.Api/wwwroot/uploads/
 
+# Sign-in cookie keys kept by the API on disk (see Program.cs)
+App_Data/
+
 # Node / Next.js
 node_modules/
 .next/
