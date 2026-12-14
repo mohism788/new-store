@@ -11,10 +11,16 @@ public class AppExceptionHandler(IProblemDetailsService problems) : IExceptionHa
     {
         if (exception is not AppException app) return false;
         http.Response.StatusCode = app.StatusCode;
-        return await problems.TryWriteAsync(new ProblemDetailsContext
+        // A field error uses the same shape as ASP.NET's own validation errors ("errors": { field: [message] }),
+        // so the page can show it under the right input.
+        var details = app.Field is null
+            ? new ProblemDetails { Status = app.StatusCode, Title = app.Message }
+            : new ValidationProblemDetails(new Dictionary<string, string[]> { [app.Field] = [app.Message] }) { Status = app.StatusCode, Title = app.Message };
+        if (app.Code is not null)
         {
-            HttpContext = http,
-            ProblemDetails = new ProblemDetails { Status = app.StatusCode, Title = app.Message },
-        });
+            details.Extensions["code"] = app.Code;
+            foreach (var (key, value) in app.Values) details.Extensions[key] = value;
+        }
+        return await problems.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = details });
     }
 }

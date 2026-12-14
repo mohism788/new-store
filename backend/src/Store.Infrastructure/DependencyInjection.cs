@@ -19,9 +19,13 @@ public static class DependencyInjection
             sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
+        // Development only (appsettings.Development.json) so the temporary admin/admin login works; never set it in production.
+        var devPasswords = config.GetValue("Identity:DevPasswords", false);
         services.AddIdentityCore<AdminUser>(o =>
             {
-                o.Password.RequiredLength = 8;
+                o.Password.RequiredLength = devPasswords ? 1 : 8;
+                o.Password.RequireDigit = !devPasswords;
+                o.Password.RequireLowercase = !devPasswords;
                 o.Password.RequireNonAlphanumeric = false;
                 o.Password.RequireUppercase = false;
                 o.User.RequireUniqueEmail = true;

@@ -71,9 +71,19 @@ public class OrderService(IAppDbContext db, IEnumerable<IPaymentProvider> paymen
         foreach (var line in lines)
         {
             if (!variants.TryGetValue(line.VariantId, out var v) || !v.Product!.IsActive)
-                throw new AppException("One of the items is no longer available. Please review your cart.", 409);
+                throw new AppException("One of the items is no longer available. Please review your cart.", 409) { Code = "unavailable" };
             if (v.Stock < line.Quantity)
-                throw new AppException($"Only {v.Stock} left of {v.Product.NameEn} ({v.Size}). Please update your cart.", 409);
+                throw new AppException($"Only {v.Stock} left of {v.Product.NameEn} ({v.Size}). Please update your cart.", 409)
+                {
+                    // The storefront shows this in the shopper's language, with the product name in that language.
+                    Code = v.Stock <= 0 ? "out_of_stock" : "low_stock",
+                    Values = new Dictionary<string, object?>
+                    {
+                        ["productName"] = Lang.Pick(req.Locale, v.Product.NameEn, v.Product.NameAr),
+                        ["size"] = v.Size,
+                        ["available"] = v.Stock,
+                    },
+                };
 
             v.Stock -= line.Quantity;
             order.Items.Add(new OrderItem
@@ -96,7 +106,7 @@ public class OrderService(IAppDbContext db, IEnumerable<IPaymentProvider> paymen
         order.Total = order.Subtotal + order.ShippingFee;
 
         var provider = paymentProviders.FirstOrDefault(p => p.Method == req.PaymentMethod)
-                       ?? throw new AppException("This payment method is not available");
+                       ?? throw new AppException("This payment method is not available") { Code = "payment_unavailable" };
 
         db.Orders.Add(order);
         try
@@ -106,7 +116,7 @@ public class OrderService(IAppDbContext db, IEnumerable<IPaymentProvider> paymen
         catch (DbUpdateConcurrencyException)
         {
             // Someone bought the same item at the same moment. Ask the customer to try again with fresh stock.
-            throw new AppException("Stock changed while placing your order. Please try again.", 409);
+            throw new AppException("Stock changed while placing your order. Please try again.", 409) { Code = "stock_changed" };
         }
 
         order.Number = $"SF-{10000 + order.Id}";

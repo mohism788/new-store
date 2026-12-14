@@ -24,6 +24,7 @@ public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager
                 await roles.CreateAsync(new IdentityRole(role));
 
         await EnsureOwnerAsync();
+        await EnsureDevAdminAsync();
 
         if (demoData && !await db.Products.AnyAsync())
         {
@@ -70,6 +71,25 @@ public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager
             throw new InvalidOperationException("Could not create the owner: " + string.Join("; ", result.Errors.Select(e => e.Description)));
         await users.AddToRoleAsync(owner, Roles.Owner);
         log.LogInformation("Created owner account {Email}", email);
+    }
+
+    /// <summary>
+    /// Temporary admin for local development only (Seed:DevAdminUserName / Seed:DevAdminPassword
+    /// in appsettings.Development.json). Remove those settings before going live.
+    /// </summary>
+    private async Task EnsureDevAdminAsync()
+    {
+        var userName = config["Seed:DevAdminUserName"];
+        var password = config["Seed:DevAdminPassword"];
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password)) return;
+        if (await users.FindByNameAsync(userName) is not null) return;
+
+        var user = new AdminUser { UserName = userName, Email = userName + "@store.local", FullName = "Temporary admin", EmailConfirmed = true };
+        var result = await users.CreateAsync(user, password);
+        if (!result.Succeeded)
+            throw new InvalidOperationException("Could not create the temporary admin: " + string.Join("; ", result.Errors.Select(e => e.Description)));
+        await users.AddToRoleAsync(user, Roles.Owner);
+        log.LogWarning("Temporary development admin '{UserName}' is active. Remove Seed:DevAdmin* and Identity:DevPasswords before going live.", userName);
     }
 
     private record Demo(string Slug, string Category, string En, string Ar, decimal Price, decimal? Sale, bool Featured, string[] Sizes, (string En, string Ar, string Hex) Color, int DaysOld);

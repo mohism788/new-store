@@ -37,7 +37,7 @@ public class PartnersController(UserManager<AdminUser> users) : ControllerBase
         if (req.Role is not (Roles.Owner or Roles.Partner)) return BadRequest(new ProblemDetails { Title = "Unknown role" });
         var user = new AdminUser { UserName = req.Email, Email = req.Email, FullName = req.FullName.Trim(), EmailConfirmed = true };
         var created = await users.CreateAsync(user, req.Password);
-        if (!created.Succeeded) return BadRequest(new ProblemDetails { Title = string.Join(" ", created.Errors.Select(e => e.Description)) });
+        if (!created.Succeeded) return IdentityProblem(created);
         await users.AddToRoleAsync(user, req.Role);
         return NoContent();
     }
@@ -49,7 +49,7 @@ public class PartnersController(UserManager<AdminUser> users) : ControllerBase
         if (user is null) return NotFound();
         var token = await users.GeneratePasswordResetTokenAsync(user);
         var result = await users.ResetPasswordAsync(user, token, req.Password);
-        if (!result.Succeeded) return BadRequest(new ProblemDetails { Title = string.Join(" ", result.Errors.Select(e => e.Description)) });
+        if (!result.Succeeded) return IdentityProblem(result);
         return NoContent();
     }
 
@@ -61,5 +61,18 @@ public class PartnersController(UserManager<AdminUser> users) : ControllerBase
         if (user is null) return NotFound();
         await users.DeleteAsync(user);
         return NoContent();
+    }
+
+    /// <summary>Identity errors as field errors, so the page shows each one under the email or password box.</summary>
+    private BadRequestObjectResult IdentityProblem(IdentityResult result)
+    {
+        var errors = result.Errors
+            .GroupBy(e => e.Code.StartsWith("Password") ? "password" : e.Code.Contains("Email") || e.Code.Contains("UserName") ? "email" : "")
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray());
+        return BadRequest(new ValidationProblemDetails(errors)
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Title = string.Join(" ", result.Errors.Select(e => e.Description)),
+        });
     }
 }

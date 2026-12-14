@@ -36,7 +36,8 @@ export const adminApi = {
 
   orders: (p: { status?: OrderStatus | ""; q?: string; page?: number }) => call<Paged<AdminOrderRow>>(`/api/admin/orders${q(p)}`),
   order: (id: number) => call<AdminOrder>(`/api/admin/orders/${id}`),
-  setOrderStatus: (id: number, status: OrderStatus) => call<void>(`/api/admin/orders/${id}/status`, json("PUT", { status })),
+  setOrderStatus: (id: number, status: OrderStatus, password: string) =>
+    call<void>(`/api/admin/orders/${id}/status`, json("PUT", { status, password })),
 
   categories: () => call<AdminCategory[]>("/api/admin/categories"),
   saveCategory: (id: number | null, body: Partial<AdminCategory>) =>

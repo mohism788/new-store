@@ -18,6 +18,16 @@ public class AdminOrderService(IAppDbContext db, TimeProvider clock)
         [OrderStatus.Cancelled] = [],
     };
 
+    /// <summary>One step back from each status: lets the team undo a step marked by mistake.</summary>
+    private static readonly Dictionary<OrderStatus, OrderStatus?> PreviousStep = new()
+    {
+        [OrderStatus.New] = null,
+        [OrderStatus.Confirmed] = OrderStatus.New,
+        [OrderStatus.Shipped] = OrderStatus.Confirmed,
+        [OrderStatus.Delivered] = OrderStatus.Shipped,
+        [OrderStatus.Cancelled] = OrderStatus.New, // reopen
+    };
+
     public async Task<Paged<AdminOrderRowDto>> GetOrdersAsync(OrderStatus? status, string? q, int page, int pageSize, CancellationToken ct)
     {
         var query = db.Orders.AsNoTracking();
@@ -41,8 +51,23 @@ public class AdminOrderService(IAppDbContext db, TimeProvider clock)
     public async Task UpdateStatusAsync(int id, OrderStatus next, CancellationToken ct)
     {
         var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw AppException.NotFound("Order");
-        if (!AllowedNext[o.Status].Contains(next))
+        var isUndo = PreviousStep[o.Status] == next;
+        if (!AllowedNext[o.Status].Contains(next) && !isUndo)
             throw new AppException($"An order that is {o.Status} cannot be marked {next}");
+
+        if (isUndo && o.Status == OrderStatus.Cancelled)
+        {
+            // Cancelling put the items back on the shelf, so reopening takes them out again.
+            var variantIds = o.Items.Where(i => i.VariantId != null).Select(i => i.VariantId!.Value).ToList();
+            var variants = await db.ProductVariants.Where(v => variantIds.Contains(v.Id)).ToListAsync(ct);
+            var lines = o.Items.Select(i => (Item: i, Variant: variants.FirstOrDefault(v => v.Id == i.VariantId))).Where(x => x.Variant != null).ToList();
+            var shortLine = lines.FirstOrDefault(x => x.Variant!.Stock < x.Item.Quantity);
+            if (shortLine.Item is not null)
+                throw new AppException($"Not enough stock to reopen this order: {shortLine.Item.ProductNameEn} size {shortLine.Item.Size}");
+            foreach (var (item, v) in lines) v!.Stock -= item.Quantity;
+        }
+        if (isUndo && o.Status == OrderStatus.Delivered && o.PaymentMethod == PaymentMethod.CashOnDelivery)
+            o.PaymentStatus = PaymentStatus.Pending; // it was marked Paid automatically on delivery
 
         if (next == OrderStatus.Cancelled)
         {

@@ -2,8 +2,9 @@
 
 import { Plus, Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { inputClass, PageHeader, Panel, Spinner } from "@/components/admin/ui";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { inputClass, justAddedClass, PageHeader, Panel, Spinner, useJustAdded } from "@/components/admin/ui";
 import { buttonClass } from "@/components/ui/Button";
 import { adminApi, money } from "@/lib/admin/api";
 import type { AdminCategory, AdminProductRow, Paged } from "@/lib/admin/types";
@@ -16,11 +17,27 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [data, setData] = useState<Paged<AdminProductRow> | null>(null);
+  const router = useRouter();
+  const [justAdded, markAdded] = useJustAdded<number>();
+  // The editor sends ?created=<id> after creating a product; highlight that row once the list has loaded.
+  const created = useRef<number | null>(
+    typeof window === "undefined" ? null : Number(new URLSearchParams(window.location.search).get("created")) || null,
+  );
 
+  useEffect(() => {
+    // Drop ?created from the address so a refresh doesn't highlight it again.
+    if (created.current) router.replace("/admin/products", { scroll: false });
+  }, [router]);
   useEffect(() => { adminApi.categories().then(setCategories); }, []);
   useEffect(() => {
-    adminApi.products({ q: search, categoryId, page }).then(setData);
-  }, [search, categoryId, page]);
+    adminApi.products({ q: search, categoryId, page }).then((d) => {
+      setData(d);
+      if (created.current) {
+        markAdded(created.current);
+        created.current = null;
+      }
+    });
+  }, [search, categoryId, page, markAdded]);
 
   return (
     <>
@@ -55,7 +72,7 @@ export default function ProductsPage() {
               </thead>
               <tbody className="divide-y divide-line border-t border-line">
                 {data.items.map((p) => (
-                  <tr key={p.id} className="transition-colors hover:bg-raised/50">
+                  <tr key={p.id} data-just-added={justAdded === p.id || undefined} className={cn(justAddedClass(justAdded === p.id), "hover:bg-raised/50")}>
                     <td className="px-5 py-3">
                       <Link href={`/admin/products/${p.id}`} className="flex items-center gap-3 hover:text-accent">
                         {p.imageUrl ? <img src={p.imageUrl} alt="" className="h-14 w-11 rounded-md bg-raised object-cover" /> : <span className="h-14 w-11 rounded-md bg-raised" />}

@@ -21,7 +21,7 @@ public class AdminCatalogService(IAppDbContext db, IFileStorage files, TimeProvi
         var c = id is null ? new Category() : await db.Categories.FindAsync([id], ct) ?? throw AppException.NotFound("Category");
         var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugs.From(req.NameEn) : req.Slug;
         if (await db.Categories.AnyAsync(x => x.Slug == slug && x.Id != c.Id, ct))
-            throw new AppException($"Another category already uses the link name \"{slug}\"");
+            throw AppException.ForField(string.IsNullOrWhiteSpace(req.Slug) ? "nameEn" : "slug", $"Another category already uses the link name \"{slug}\"");
 
         c.Slug = slug;
         c.NameEn = req.NameEn.Trim();
@@ -79,14 +79,19 @@ public class AdminCatalogService(IAppDbContext db, IFileStorage files, TimeProvi
     public async Task<int> SaveProductAsync(int? id, SaveProductRequest req, CancellationToken ct)
     {
         if (req.SalePrice is { } sale && sale >= req.Price)
-            throw new AppException("The sale price must be lower than the regular price");
+            throw AppException.ForField("salePrice", "The sale price must be lower than the regular price");
         if (!await db.Categories.AnyAsync(c => c.Id == req.CategoryId, ct))
-            throw new AppException("Please choose a category");
+            throw AppException.ForField("categoryId", "Please choose a category");
         if (req.Variants.Count == 0)
-            throw new AppException("Add at least one size");
-        var duplicate = req.Variants.GroupBy(v => (v.Size.Trim().ToUpperInvariant(), v.ColorHex.ToUpperInvariant())).FirstOrDefault(g => g.Count() > 1);
+            throw AppException.ForField("variants", "Add at least one size");
+        var duplicate = req.Variants.Select((v, i) => (v, i))
+            .GroupBy(x => (x.v.Size.Trim().ToUpperInvariant(), x.v.ColorHex.ToUpperInvariant()))
+            .FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null)
-            throw new AppException($"Size {duplicate.First().Size} in {duplicate.First().ColorNameEn} is listed twice");
+        {
+            var (first, row) = duplicate.Skip(1).First(); // point at the repeated row
+            throw AppException.ForField($"variants[{row}].size", $"Size {first.Size} in {first.ColorNameEn} is listed twice");
+        }
 
         var p = id is null
             ? new Product { CreatedAtUtc = clock.GetUtcNow().UtcDateTime }
@@ -94,7 +99,7 @@ public class AdminCatalogService(IAppDbContext db, IFileStorage files, TimeProvi
 
         var slug = string.IsNullOrWhiteSpace(req.Slug) ? Slugs.From(req.NameEn) : req.Slug;
         if (await db.Products.AnyAsync(x => x.Slug == slug && x.Id != p.Id, ct))
-            throw new AppException($"Another product already uses the link name \"{slug}\"");
+            throw AppException.ForField(string.IsNullOrWhiteSpace(req.Slug) ? "nameEn" : "slug", $"Another product already uses the link name \"{slug}\"");
 
         p.Slug = slug;
         p.NameEn = req.NameEn.Trim();

@@ -57,7 +57,7 @@ public record ReorderImagesRequest(IReadOnlyList<int> ImageIds);
 public record ApplySaleRequest
 {
     [Required, MinLength(1)] public IReadOnlyList<int> ProductIds { get; init; } = [];
-    [Range(1, 90)] public int PercentOff { get; init; }
+    [Range(1, 90, ErrorMessage = "Enter a whole number from 1 to 90")] public int PercentOff { get; init; }
     public DateTime? EndsAtUtc { get; init; }
 }
 
@@ -69,7 +69,8 @@ public record AdminOrderRowDto(int Id, string Number, string CustomerName, strin
 
 public record AdminOrderDto(int Id, string? Email, string? Notes, string Locale, PaymentStatus PaymentStatus, DateTime UpdatedAtUtc, Orders.OrderSummaryDto Summary);
 
-public record UpdateOrderStatusRequest(OrderStatus Status);
+/// <summary>Password is the signed-in admin's own password, asked again before every status change.</summary>
+public record UpdateOrderStatusRequest(OrderStatus Status, string Password);
 
 // ---------- Dashboard & settings ----------
 

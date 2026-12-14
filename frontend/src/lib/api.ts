@@ -1,3 +1,4 @@
+import { type FieldErrors, parseFieldErrors } from "./fieldErrors";
 import type { Category, CartQuote, OrderSummary, ProductDetail, ProductList, StoreInfo } from "./types";
 
 /**
@@ -7,8 +8,16 @@ import type { Category, CartQuote, OrderSummary, ProductDetail, ProductList, Sto
 const base = typeof window === "undefined" ? (process.env.API_URL ?? "http://localhost:5080") : "";
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  /** Problems tied to one field, e.g. { "variants[0].size": "This is required" } (see lib/fieldErrors.ts). */
+  public fieldErrors: FieldErrors;
+  /** A stable problem name from the API (e.g. "low_stock") to show a translated message; the rest of the body holds its values. */
+  public code?: string;
+  public values: Record<string, unknown>;
+  constructor(message: string, public status: number, fieldErrors: FieldErrors = {}, body: Record<string, unknown> = {}) {
     super(message);
+    this.fieldErrors = fieldErrors;
+    this.code = typeof body.code === "string" ? body.code : undefined;
+    this.values = body;
   }
 }
 
@@ -22,11 +31,14 @@ export async function api<T>(path: string, init?: RequestInit & { revalidate?: n
   });
   if (!res.ok) {
     let message = res.statusText;
+    let fieldErrors: FieldErrors = {};
+    let body: Record<string, unknown> = {};
     try {
-      const body = await res.json();
-      message = body.title ?? message;
+      body = await res.json();
+      message = typeof body.title === "string" ? body.title : message;
+      fieldErrors = parseFieldErrors(body.errors);
     } catch {}
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, fieldErrors, body);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }

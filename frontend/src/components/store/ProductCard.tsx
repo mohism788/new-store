@@ -2,7 +2,6 @@
 
 import { Heart, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { AnimatePresence, motion, useMotionValue, useSpring } from "motion/react";
 import { useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/cn";
@@ -15,8 +14,8 @@ import { Price } from "../ui/Price";
 
 /**
  * Product card.
- * Hover (mouse): the second image wipes in over the first, a small "View" disc follows the pointer,
- * and a size picker slides up for a quick add.
+ * Hover (mouse): a circle follows the normal pointer and shows the second image through it (a peek),
+ * and a size picker slides up for a quick add. The position is written as CSS variables so it never lags.
  * Touch: the + button opens the same size picker.
  */
 export function ProductCard({ product, priority = false }: { product: Product; priority?: boolean }) {
@@ -31,18 +30,6 @@ export function ProductCard({ product, priority = false }: { product: Product; p
   const toggleSaved = useWishlist((s) => s.toggle);
 
   const [main, hover] = product.images;
-  // "View" disc that trails the mouse over the photo; hidden over the quick-add panel and the buttons.
-  const [cursor, setCursor] = useState(false);
-  const cx = useMotionValue(0);
-  const cy = useMotionValue(0);
-  const sx = useSpring(cx, { stiffness: 380, damping: 32, mass: 0.5 });
-  const sy = useSpring(cy, { stiffness: 380, damping: 32, mass: 0.5 });
-  const track = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse" || !imageRef.current) return;
-    const r = imageRef.current.getBoundingClientRect();
-    cx.set(e.clientX - r.left);
-    cy.set(e.clientY - r.top);
-  };
   const onSale = product.salePrice !== null;
   // One entry per size; a size counts as available if any colour has stock.
   const sizes = Array.from(new Map(product.variants.map((v) => [v.size, v])).values()).map((v) => ({
@@ -65,19 +52,17 @@ export function ProductCard({ product, priority = false }: { product: Product; p
       <div
         ref={imageRef}
         className="relative aspect-[4/5] overflow-hidden rounded-image bg-raised"
-        onMouseLeave={() => {
-          setPickerOpen(false);
-          setCursor(false);
+        onMouseLeave={() => setPickerOpen(false)}
+        // Writes CSS variables directly (no React state) so the peek circle sits exactly under the pointer.
+        onPointerMove={(e) => {
+          const el = imageRef.current;
+          if (e.pointerType !== "mouse" || !el) return;
+          const r = el.getBoundingClientRect();
+          el.style.setProperty("--peek-x", `${e.clientX - r.left}px`);
+          el.style.setProperty("--peek-y", `${e.clientY - r.top}px`);
         }}
-        onPointerMove={track}
       >
-        <Link
-          href={`/p/${product.slug}`}
-          className="absolute inset-0 block [@media(hover:hover)]:cursor-none"
-          aria-label={product.name}
-          onPointerEnter={(e) => e.pointerType === "mouse" && setCursor(true)}
-          onPointerLeave={() => setCursor(false)}
-        >
+        <Link href={`/p/${product.slug}`} className="absolute inset-0 block" aria-label={product.name}>
           {main && (
             <img
               src={main}
@@ -88,31 +73,18 @@ export function ProductCard({ product, priority = false }: { product: Product; p
             />
           )}
           {hover && (
-            <img
-              src={hover}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="absolute inset-0 h-full w-full scale-[1.08] object-cover transition-[clip-path,transform] duration-[800ms] ease-soft [clip-path:inset(0_0_0_100%)] group-hover:scale-100 group-hover:[clip-path:inset(0)] rtl:[clip-path:inset(0_100%_0_0)] rtl:group-hover:[clip-path:inset(0)]"
-            />
+            <>
+              <img
+                src={hover}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="peek absolute inset-0 h-full w-full object-cover"
+              />
+              <span aria-hidden className="peek-ring pointer-events-none absolute" />
+            </>
           )}
         </Link>
-
-        <AnimatePresence>
-          {cursor && (
-            <motion.span
-              aria-hidden
-              className="pointer-events-none absolute left-0 top-0 z-10 grid size-[72px] place-items-center rounded-full bg-ink text-[0.85rem] text-white"
-              style={{ x: sx, y: sy, translateX: "-50%", translateY: "-50%" }}
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {t("view")}
-            </motion.span>
-          )}
-        </AnimatePresence>
 
         {/* Labels */}
         <div className="pointer-events-none absolute start-3 top-3 flex flex-col items-start gap-1.5">

@@ -149,3 +149,44 @@
     transition-duration: 1ms !important;
   }
 }
+
+/* Product card "peek": a circle under the mouse shows the second photo. */
+@property --peek-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+.peek {
+  clip-path: circle(var(--peek-r) at var(--peek-x, 50%) var(--peek-y, 50%));
+  transition: --peek-r 450ms var(--ease-soft);
+}
+
+.peek-ring {
+  left: var(--peek-x, 50%);
+  top: var(--peek-y, 50%);
+  width: calc(var(--peek-r) * 2);
+  height: calc(var(--peek-r) * 2);
+  translate: -50% -50%;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.75), 0 12px 32px rgb(20 20 20 / 0.14);
+  opacity: 0;
+  transition: --peek-r 450ms var(--ease-soft), opacity 300ms var(--ease-soft);
+}
+
+@media (hover: hover) {
+  .group:hover .peek,
+  .group:hover .peek-ring {
+    --peek-r: 96px;
+  }
+  .group:hover .peek-ring {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek,
+  .peek-ring {
+    transition: none;
+  }
+}

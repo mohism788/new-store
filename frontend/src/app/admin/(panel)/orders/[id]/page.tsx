@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, MessageCircle, Phone } from "lucide-react";
+import { ArrowLeft, MessageCircle, Phone, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { use, useCallback, useEffect, useState } from "react";
-import { errorText, Panel, Spinner, StatusBadge, useNotice } from "@/components/admin/ui";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import { errorText, Field, inputClass, Modal, Panel, Spinner, StatusBadge, useNotice } from "@/components/admin/ui";
 import { Button } from "@/components/ui/Button";
 import { adminApi, dateTime, money } from "@/lib/admin/api";
 import type { AdminOrder } from "@/lib/admin/types";
@@ -18,11 +18,25 @@ const nextSteps: Record<OrderStatus, { to: OrderStatus; label: string; variant: 
   Cancelled: [],
 };
 
+/** One step back, for a status marked by mistake. */
+const undoStep: Record<OrderStatus, { to: OrderStatus; label: string } | null> = {
+  New: null,
+  Confirmed: { to: "New", label: "Undo confirmation" },
+  Shipped: { to: "Confirmed", label: "Undo shipping" },
+  Delivered: { to: "Shipped", label: "Undo delivery" },
+  Cancelled: { to: "New", label: "Reopen order" },
+};
+
+/** A status change waiting for the admin to type their password. */
+type Pending = { to: OrderStatus; label: string; title: string; note?: string; isUndo: boolean };
+
 export default function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const notice = useNotice();
   const [order, setOrder] = useState<AdminOrder | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const closeDialog = useCallback(() => setPending(null), []);
 
   const load = useCallback(() => adminApi.order(Number(id)).then(setOrder), [id]);
   useEffect(() => { load(); }, [load]);
@@ -31,15 +45,27 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
   const o = order.summary;
   const intlPhone = o.phone.replace(/^0/, "20");
 
-  const move = async (to: OrderStatus) => {
-    if (to === "Cancelled" && !confirm("Cancel this order? The items go back into stock.")) return;
+  // Every status change asks for the admin's password first (see PasswordDialog below).
+  const ask = (to: OrderStatus, label: string, isUndo: boolean) => {
+    const cancelling = to === "Cancelled";
+    const reopening = isUndo && o.status === "Cancelled";
+    setPending({
+      to,
+      label,
+      isUndo,
+      title: cancelling ? "Cancel order?" : reopening ? "Reopen order?" : `${label}?`,
+      note: cancelling ? "The items go back into stock." : reopening ? "Its items will be taken from stock again." : undefined,
+    });
+  };
+
+  /** Sends the change. Throws on a wrong password so the dialog can show it and stay open. */
+  const apply = async (p: Pending, password: string) => {
     setBusy(true);
     try {
-      await adminApi.setOrderStatus(order.id, to);
-      notice(`Order ${o.number} is now ${to}`);
+      await adminApi.setOrderStatus(order.id, p.to, password);
+      setPending(null);
+      notice(p.isUndo ? `Order ${o.number} is back to ${p.to}` : `Order ${o.number} is now ${p.to}`);
       await load();
-    } catch (e) {
-      notice(errorText(e), "error");
     } finally {
       setBusy(false);
     }
@@ -47,6 +73,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
 
   return (
     <>
+      <PasswordDialog pending={pending} busy={busy} onClose={closeDialog} onConfirm={apply} />
       <Link href="/admin/orders" className="mb-4 inline-flex items-center gap-2 text-ink-2 hover:text-ink">
         <ArrowLeft size={18} strokeWidth={1.5} /> Orders
       </Link>
@@ -57,8 +84,13 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
         </div>
         <div className="flex flex-wrap gap-2">
           {nextSteps[o.status].map((s) => (
-            <Button key={s.to} variant={s.variant} disabled={busy} onClick={() => move(s.to)}>{s.label}</Button>
+            <Button key={s.to} variant={s.variant} disabled={busy} onClick={() => ask(s.to, s.label, false)}>{s.label}</Button>
           ))}
+          {undoStep[o.status] && (
+            <Button variant="ghost" disabled={busy} onClick={() => ask(undoStep[o.status]!.to, undoStep[o.status]!.label, true)}>
+              <Undo2 size={16} strokeWidth={1.5} /> {undoStep[o.status]!.label}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -102,5 +134,69 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
         </div>
       </div>
     </>
+  );
+}
+
+/** Asks the signed-in admin for their password before a status change goes through. */
+function PasswordDialog({ pending, busy, onClose, onConfirm }: {
+  pending: Pending | null;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (p: Pending, password: string) => Promise<void>;
+}) {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Start clean each time it opens (reset while rendering, React's pattern for "state follows a prop")...
+  const [shown, setShown] = useState(pending);
+  if (pending !== shown) {
+    setShown(pending);
+    if (pending) {
+      setPassword("");
+      setError(null);
+    }
+  }
+  // ...with the cursor in the password field.
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, [pending]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pending || busy) return;
+    setError(null);
+    try {
+      await onConfirm(pending, password);
+    } catch (err) {
+      setError(errorText(err));
+      setPassword("");
+      inputRef.current?.focus();
+    }
+  };
+
+  return (
+    <Modal open={pending !== null} title={pending?.title ?? ""} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        {pending?.note && <p className="text-ink-2">{pending.note}</p>}
+        <Field label="Your password" error={error ?? undefined}>
+          <input
+            ref={inputRef}
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy || password === ""}>{pending?.label}</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

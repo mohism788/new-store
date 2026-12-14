@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowLeft, Banknote, Loader2 } from "lucide-react";
+import { ArrowLeft, Banknote, CircleAlert, Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { cloneElement, isValidElement, useId, useState } from "react";
 import { Totals } from "@/components/store/OrderSummary";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, storeApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { focusFirstInvalid } from "@/lib/fieldErrors";
 import { formatMoney } from "@/lib/format";
 import { governorates } from "@/lib/governorates";
 import { useQuote } from "@/lib/useQuote";
@@ -16,6 +17,11 @@ import { useHydrated } from "@/stores/useHydrated";
 
 type Form = { name: string; phone: string; email: string; governorate: string; city: string; address: string; notes: string };
 type Errors = Partial<Record<keyof Form, string>>;
+
+/** The API's field names for this form, so a problem the server finds lands under the right box. */
+const serverField: Record<string, keyof Form> = {
+  customerName: "name", phone: "phone", email: "email", governorate: "governorate", city: "city", addressLine: "address", notes: "notes",
+};
 
 const empty: Form = { name: "", phone: "", email: "", governorate: "", city: "", address: "", notes: "" };
 
@@ -32,21 +38,32 @@ export default function CheckoutPage() {
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [stockProblem, setStockProblem] = useState(false);
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
-    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+    if (errors[k]) {
+      const next = { ...errors, [k]: undefined };
+      setErrors(next);
+      if (!Object.values(next).some(Boolean)) setServerError(null);
+    }
   };
 
   const validate = (): Errors => {
     const e: Errors = {};
-    if (form.name.trim().length < 2) e.name = t("required");
+    if (!form.name.trim()) e.name = t("required");
+    else if (form.name.trim().length < 2) e.name = t("nameShort");
+    else if (form.name.trim().length > 100) e.name = t("tooLong");
     const phone = form.phone.replace(/[\s-]/g, "");
-    if (!/^(\+?20|0)?1[0125]\d{8}$/.test(phone)) e.phone = t("invalidPhone");
+    if (!phone) e.phone = t("required");
+    else if (!/^(\+?20|0)?1[0125]\d{8}$/.test(phone)) e.phone = t("invalidPhone");
     if (form.email && !/^\S+@\S+\.\S+$/.test(form.email)) e.email = t("invalidEmail");
     if (!form.governorate) e.governorate = t("required");
     if (!form.city.trim()) e.city = t("required");
-    if (form.address.trim().length < 5) e.address = t("required");
+    if (!form.address.trim()) e.address = t("required");
+    else if (form.address.trim().length < 5) e.address = t("addressShort");
+    else if (form.address.trim().length > 300) e.address = t("tooLong");
+    if (form.notes.trim().length > 500) e.notes = t("tooLong");
     return e;
   };
 
@@ -55,11 +72,13 @@ export default function CheckoutPage() {
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length) {
-      document.querySelector<HTMLElement>(`[name="${Object.keys(found)[0]}"]`)?.focus();
+      setServerError(t("fixFields"));
+      focusFirstInvalid();
       return;
     }
     setSubmitting(true);
     setServerError(null);
+    setStockProblem(false);
     try {
       const phone = form.phone.replace(/[\s-]/g, "");
       const result = await storeApi.placeOrder({
@@ -77,14 +96,42 @@ export default function CheckoutPage() {
       // The confirmation page needs the phone to load the order; keep it on this device only.
       sessionStorage.setItem(`order:${result.number}`, phone);
       if (result.redirectUrl) {
-        window.location.href = result.redirectUrl; // online payment providers, later
+        window.location.assign(result.redirectUrl); // online payment providers, later
         return;
       }
       clear();
       router.replace(`/order/${result.number}`);
     } catch (err) {
-      setServerError(err instanceof ApiError ? err.message : t("error"));
+      // Problems with one field go under that field (in the shopper's language); anything else shows by the button.
+      const fields: Errors = {};
+      if (err instanceof ApiError)
+        for (const key of Object.keys(err.fieldErrors)) if (serverField[key]) fields[serverField[key]] = t("checkField");
+      if (Object.keys(fields).length) {
+        setErrors(fields);
+        setServerError(t("fixFields"));
+        focusFirstInvalid();
+      } else {
+        const known = err instanceof ApiError ? translateProblem(err) : null;
+        setServerError(known ?? (err instanceof ApiError && err.status !== 400 ? err.message : t("error")));
+        setStockProblem(err instanceof ApiError && ["unavailable", "out_of_stock", "low_stock"].includes(err.code ?? ""));
+      }
       setSubmitting(false);
+    }
+  };
+
+  /** Problems the API names with a code are shown in the shopper's language; unknown ones fall back to the server text. */
+  const translateProblem = (err: ApiError): string | null => {
+    const v = err.values;
+    const product = String(v.productName ?? "");
+    const size = String(v.size ?? "");
+    switch (err.code) {
+      case "unavailable": return t("unavailable");
+      case "out_of_stock": return t("outOfStock", { product, size });
+      // Passed as text so the number keeps Western digits, like prices on the site.
+      case "low_stock": return t("lowStock", { product, size, available: String(v.available ?? "") });
+      case "stock_changed": return t("stockChanged");
+      case "payment_unavailable": return t("paymentUnavailable");
+      default: return null;
     }
   };
 
@@ -136,8 +183,8 @@ export default function CheckoutPage() {
             <Field label={t("addressLine")} error={errors.address}>
               <input name="address" autoComplete="street-address" value={form.address} onChange={set("address")} className={input(errors.address)} />
             </Field>
-            <Field label={t("notes")}>
-              <textarea name="notes" rows={3} value={form.notes} onChange={set("notes")} className={cn(input(), "h-auto py-3")} />
+            <Field label={t("notes")} error={errors.notes}>
+              <textarea name="notes" rows={3} value={form.notes} onChange={set("notes")} className={cn(input(errors.notes), "h-auto py-3")} />
             </Field>
           </Section>
 
@@ -175,7 +222,14 @@ export default function CheckoutPage() {
           <div className="border-t border-line pt-4">
             <Totals quote={quote} lines={lines} />
           </div>
-          {serverError && <p className="mt-4 rounded-control bg-sale-soft px-4 py-3 text-[0.95rem] text-sale" role="alert">{serverError}</p>}
+          {serverError && (
+            <p className="mt-4 flex items-center gap-2 rounded-control bg-danger/[0.07] px-4 py-3 text-[0.95rem] text-danger" role="alert">
+              <CircleAlert size={16} strokeWidth={1.75} aria-hidden className="shrink-0" /> {serverError}
+            </p>
+          )}
+          {stockProblem && (
+            <Link href="/cart" className={buttonClass("secondary", "md", "mt-3 w-full")}>{t("reviewBag")}</Link>
+          )}
           <Button type="submit" size="lg" className="mt-5 w-full" disabled={submitting}>
             {submitting ? (
               <>
@@ -195,7 +249,7 @@ const input = (error?: string) =>
   cn(
     "h-12 w-full rounded-control border bg-card px-4 text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3",
     "focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)] focus:outline-none",
-    error ? "border-sale" : "border-line-strong",
+    error ? "border-danger focus:border-danger focus:shadow-[0_0_0_3px_rgb(180_35_24/0.12)]" : "border-line-strong",
   );
 
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
@@ -210,12 +264,28 @@ function Section({ n, title, children }: { n: number; title: string; children: R
   );
 }
 
+/** A labelled field. With an error, the input gets aria-invalid and aria-describedby pointing at the message. */
 function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
+  const id = useId();
+  const messageId = `${id}-msg`;
+  const control =
+    isValidElement(children)
+      ? cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+          "aria-invalid": error ? true : undefined,
+          "aria-describedby": error || hint ? messageId : undefined,
+        })
+      : children;
   return (
     <label className="block">
       <span className="mb-2 block text-[0.95rem]">{label}</span>
-      {children}
-      {error ? <span className="mt-1.5 block text-sm text-sale" role="alert">{error}</span> : hint ? <span className="mt-1.5 block text-sm text-ink-3">{hint}</span> : null}
+      {control}
+      {error ? (
+        <span id={messageId} className="mt-1.5 flex items-center gap-1.5 text-sm text-danger">
+          <CircleAlert size={14} strokeWidth={1.75} aria-hidden className="shrink-0" /> {error}
+        </span>
+      ) : hint ? (
+        <span id={messageId} className="mt-1.5 block text-sm text-ink-3">{hint}</span>
+      ) : null}
     </label>
   );
 }
