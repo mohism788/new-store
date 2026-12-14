@@ -10,14 +10,16 @@ using Store.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Secrets for this machine or server (database password, owner account) live in appsettings.Local.json,
-// which git ignores. Loaded last so it wins over appsettings.json and appsettings.{Environment}.json.
-// See appsettings.Local.example.json and DEPLOY.md.
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+// Secrets for the online server (database password, owner account) live in appsettings.Local.json,
+// which git ignores and Visual Studio publishes with the app. Loaded last so it wins over appsettings.json.
+// Not used when running in Development on your own computer, so the online database settings in that file
+// never replace your local database. See appsettings.Local.example.json and DEPLOY.md.
+if (!builder.Environment.IsDevelopment())
+    builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // Product photo uploads go to wwwroot/uploads. git doesn't keep that folder and a fresh server won't have it,
 // so make sure it exists before the static file server starts.
-Directory.CreateDirectory(Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads"));
+TryCreateFolder(Path.Combine(builder.Environment.ContentRootPath, "wwwroot", "uploads"), "photo uploads");
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
@@ -35,9 +37,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 // Keep the keys that protect the sign-in cookie on disk, so admins stay signed in when shared hosting
 // restarts or recycles the app.
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys")))
-    .SetApplicationName("Softly");
+// If the folder can't be created (no write access), fall back to the default key store instead of failing to start;
+// admins then have to sign in again after a restart.
+var keysFolder = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Softly");
+if (TryCreateFolder(keysFolder, "sign-in keys"))
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysFolder));
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -79,7 +84,17 @@ app.UseForwardedHeaders(); // first, so everything after sees the visitor's real
 using (var scope = app.Services.CreateScope())
 {
     var seeder = scope.ServiceProvider.GetRequiredService<DbSeeder>();
-    await seeder.SeedAsync(demoData: app.Configuration.GetValue("Seed:DemoData", app.Environment.IsDevelopment()));
+    try
+    {
+        await seeder.SeedAsync(demoData: app.Configuration.GetValue("Seed:DemoData", app.Environment.IsDevelopment()));
+    }
+    catch (Exception ex)
+    {
+        // Say clearly why start-up failed; on the host this ends up in logs\stdout_*.log (see web.config).
+        app.Logger.LogCritical(ex, "Start-up failed while preparing the database: {Message}. " +
+            "Check ConnectionStrings:Store in appsettings.Local.json (server, database, user and password).", ex.Message);
+        throw;
+    }
 }
 
 app.UseExceptionHandler();
@@ -93,3 +108,18 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Creates a folder the app needs; on failure writes a warning (shown in the start-up log) and returns false.</summary>
+static bool TryCreateFolder(string path, string what)
+{
+    try
+    {
+        Directory.CreateDirectory(path);
+        return true;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"warning: could not create the {what} folder {path}: {ex.Message}");
+        return false;
+    }
+}

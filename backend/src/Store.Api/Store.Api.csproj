@@ -34,6 +34,11 @@
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <!-- Publish an (almost) empty logs folder so IIS can write the start-up log there (see web.config). -->
+  <ItemGroup>
+    <Content Include="logs\README.txt" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Store.Infrastructure\Store.Infrastructure.csproj" />
   </ItemGroup>

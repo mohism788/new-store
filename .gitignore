@@ -10,6 +10,9 @@ backend/src/Store.Api/wwwroot/uploads/
 # Sign-in cookie keys kept by the API on disk (see Program.cs)
 App_Data/
 
+# API start-up logs written by IIS (see backend/src/Store.Api/web.config)
+backend/src/Store.Api/logs/*.log
+
 # Node / Next.js
 node_modules/
 .next/

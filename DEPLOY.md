@@ -13,7 +13,7 @@ Do the backend first: the frontend needs its address.
 ## 1. Backend on MonsterASP.NET
 
 1. Sign in at monsterasp.net and create a **website** on the free plan. Pick a name; the site gets an address like
-   `http://<name>.runasp.net`. Choose **.NET 10** if it asks for a version.
+   `http://<name>.runasp.net` or `http://<name>.flyasp.net` (for example `http://softly.flyasp.net`). Choose **.NET 10** if it asks for a version.
 2. In the same panel, create a **SQL Server database**. Open its details and copy the **connection string**
    (server, database name, user and password).
 3. On your computer, in `backend/src/Store.Api/`, copy `appsettings.Local.example.json` to a new file named
@@ -23,19 +23,22 @@ Do the backend first: the frontend needs its address.
      (at least 8 characters with a number). This is the login you will use online.
    - `Seed:DemoData`: keep `true` to fill the empty online store with the demo products.
 
-   `appsettings.Local.json` is ignored by git, so your passwords never go to GitHub. It is published with the API.
-   Local test settings (`appsettings.Development.json`, including the `admin`/`admin` test login) are **not** published,
-   and the test login is switched off outside your computer anyway.
+   `appsettings.Local.json` is ignored by git, so your passwords never go to GitHub. It is published with the API,
+   and it is only used online: on your computer (Development) the API keeps using your local database.
+   Local test settings (`appsettings.Development.json`) are **not** published.
+   - `Seed:DevAdminUserName` / `Seed:DevAdminPassword` (optional): an extra admin that signs in with a plain username,
+     e.g. `admin` / `admin`. **Demo only:** anyone who guesses it gets full admin access. Remove both lines and delete
+     that account in the admin panel before real customers use the site.
 4. In the MonsterASP panel, open the website and download its **Web Deploy publish profile**.
 5. In Visual Studio, right-click the **Store.Api** project > **Publish** > **Import profile**, and pick the file from step 4.
 6. In the publish settings, keep **"Remove additional files at destination" turned OFF**.
    Otherwise every publish deletes the product photos uploaded on the server.
 7. Click **Publish**. On the first start the API creates the database tables, the owner account and the demo products.
-8. Check it works: open `http://<name>.runasp.net/seed/market-tote-1.jpg` in a browser. You should see a bag photo.
+8. Check it works: open `http://<your-site>/seed/market-tote-1.jpg` (for example `http://softly.flyasp.net/seed/market-tote-1.jpg`) in a browser. You should see a bag photo.
    If you see an error page instead, check the connection string in `appsettings.Local.json` and publish again.
 
 Optional: the free plan serves plain `http`. That is fine for the demo, because visitors use Vercel's `https` address.
-If you want `https` on the `runasp.net` address too, ask MonsterASP for SSL with a support ticket.
+If you want `https` on the `runasp.net` / `flyasp.net` address too, ask MonsterASP for SSL with a support ticket.
 
 ## 2. Frontend on Vercel
 
@@ -43,7 +46,7 @@ If you want `https` on the `runasp.net` address too, ask MonsterASP for SSL with
 2. Sign in at vercel.com > **Add New** > **Project** > import the GitHub repository.
 3. Set **Root Directory** to `frontend`. Vercel detects Next.js by itself; leave the build settings as they are.
 4. Under **Environment Variables** add one variable, for all environments:
-   - `API_URL` = `http://<name>.runasp.net` (your MonsterASP address, no slash at the end).
+   - `API_URL` = `http://<your-site>`, for example `http://softly.flyasp.net` (your MonsterASP address, no slash at the end).
 
    It is the only setting the frontend needs.
 5. Click **Deploy**. When it finishes, Vercel shows the store's address, like `https://<project>.vercel.app`.

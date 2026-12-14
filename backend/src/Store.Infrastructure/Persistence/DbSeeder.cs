@@ -69,29 +69,67 @@ public class DbSeeder(AppDbContext db, UserManager<AdminUser> users, RoleManager
         var owner = new AdminUser { UserName = email, Email = email, FullName = config["Seed:OwnerName"] ?? "Owner", EmailConfirmed = true };
         var result = await users.CreateAsync(owner, password);
         if (!result.Succeeded)
-            throw new InvalidOperationException("Could not create the owner: " + string.Join("; ", result.Errors.Select(e => e.Description)));
+        {
+            // Don't take the whole site down for this (a weak Seed:OwnerPassword used to stop the API from starting).
+            // The store still works; fix the password in the settings and restart to create the owner.
+            log.LogError("Could not create the owner account {Email}: {Errors}. Check Seed:OwnerPassword (at least 8 characters with a number) and restart.",
+                email, string.Join(" ", result.Errors.Select(e => e.Description)));
+            return;
+        }
         await users.AddToRoleAsync(owner, Roles.Owner);
         log.LogInformation("Created owner account {Email}", email);
     }
 
     /// <summary>
-    /// Temporary admin for local development only (Seed:DevAdminUserName / Seed:DevAdminPassword
-    /// in appsettings.Development.json). Remove those settings before going live.
+    /// An extra admin that signs in with a plain username (e.g. "admin") instead of an email.
+    /// Set Seed:DevAdminUserName / Seed:DevAdminPassword in appsettings.Development.json (your computer) or
+    /// appsettings.Local.json (online demo).
+    /// An account that already exists is left as it is; its password is never changed from here.
     /// </summary>
     private async Task EnsureDevAdminAsync()
     {
-        if (!env.IsDevelopment()) return; // never online, even if the settings are copied into another file
         var userName = config["Seed:DevAdminUserName"];
         var password = config["Seed:DevAdminPassword"];
         if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password)) return;
-        if (await users.FindByNameAsync(userName) is not null) return;
 
-        var user = new AdminUser { UserName = userName, Email = userName + "@store.local", FullName = "Temporary admin", EmailConfirmed = true };
-        var result = await users.CreateAsync(user, password);
+        if (await users.FindByNameAsync(userName) is not null)
+        {
+            WarnIfOnline(userName);
+            return;
+        }
+
+        var user = new AdminUser { UserName = userName, Email = userName + "@store.local", FullName = "Admin", EmailConfirmed = true };
+        IdentityResult result;
+        if (env.IsDevelopment())
+        {
+            // On your computer the password rules are relaxed (Identity:DevPasswords), so the normal path works.
+            result = await users.CreateAsync(user, password);
+        }
+        else
+        {
+            // DELIBERATE DEMO SHORTCUT, chosen by the store owner: online this account may keep a weak password
+            // such as "admin". We store the hash directly so the password rules are skipped for this one account only.
+            // Every other account (owner, partners, password changes) still follows the normal rules.
+            user.PasswordHash = users.PasswordHasher.HashPassword(user, password);
+            result = await users.CreateAsync(user);
+        }
         if (!result.Succeeded)
-            throw new InvalidOperationException("Could not create the temporary admin: " + string.Join("; ", result.Errors.Select(e => e.Description)));
+        {
+            // Don't stop the site for this; say what to fix instead.
+            log.LogError("Could not create the admin account '{UserName}': {Errors}",
+                userName, string.Join(" ", result.Errors.Select(e => e.Description)));
+            return;
+        }
         await users.AddToRoleAsync(user, Roles.Owner);
-        log.LogWarning("Temporary development admin '{UserName}' is active. Remove Seed:DevAdmin* and Identity:DevPasswords before going live.", userName);
+        log.LogInformation("Created admin account '{UserName}'", userName);
+        WarnIfOnline(userName);
+    }
+
+    private void WarnIfOnline(string userName)
+    {
+        if (env.IsDevelopment()) return;
+        log.LogWarning("Demo admin account '{UserName}' is active with a weak password. " +
+            "Remove Seed:DevAdmin* and change it before real customers use the site.", userName);
     }
 
     private record Demo(string Slug, string Category, string En, string Ar, decimal Price, decimal? Sale, bool Featured, string[] Sizes, (string En, string Ar, string Hex) Color, int DaysOld);
