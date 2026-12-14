@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Every color, radius and timing in the UI comes from here.
+ * To restyle the brand, change these values; components use the Tailwind names below (bg-page, text-ink, ...).
+ */
+@theme {
+  /* Neutrals: clean white with warm-grey steps */
+  --color-page: #ffffff;
+  --color-card: #ffffff;
+  --color-raised: #f5f4f2;
+  --color-sunk: #ebe9e5;
+  --color-line: rgb(20 20 20 / 0.08);
+  --color-line-strong: rgb(20 20 20 / 0.16);
+
+  /* Text roles */
+  --color-ink: #141414;
+  --color-ink-2: #52504c;
+  --color-ink-3: #74716b;
+
+  /* Main action and selection: near-black, like a fashion label */
+  --color-accent: #141414;
+  --color-accent-hover: #2e2d2b;
+  --color-accent-soft: #f1f0ed;
+
+  /* Sale prices and sale labels only: deep red */
+  --color-sale: #9b2c2c;
+  --color-sale-soft: #f8eceb;
+
+  --color-ok: #2f6b48;
+  --color-danger: #b42318;
+
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  /* Instrument Serif for English headlines, Noto Naskh for Arabic ones */
+  --font-display: var(--font-instrument), var(--font-naskh), Georgia, serif;
+
+  /* Radii: controls 6, product images 12 (soft, never square), panels 12 */
+  --radius-control: 6px;
+  --radius-image: 12px;
+  --radius-panel: 12px;
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --shadow-float: 0 16px 40px rgb(20 20 20 / 0.1), 0 2px 6px rgb(20 20 20 / 0.05);
+  --shadow-soft: 0 1px 2px rgb(20 20 20 / 0.06);
+
+  --animate-rule: rule 900ms var(--ease-soft) both;
+  --animate-nudge: nudge 520ms var(--ease-soft);
+  --animate-marquee: marquee var(--marquee-duration, 40s) linear infinite;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+[dir="rtl"] .animate-marquee { animation-name: marquee-rtl; }
+@keyframes marquee-rtl {
+  from { transform: translateX(0); }
+  to { transform: translateX(50%); }
+}
+
+@keyframes rule {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes nudge {
+  0%, 100% { transform: none; }
+  30% { transform: translateY(-3px) rotate(-6deg); }
+  60% { transform: translateY(0) rotate(4deg); }
+}
+
+@layer base {
+  html {
+    /* Slightly larger base text: easier to read for everyone. */
+    font-size: 106.25%; /* 17px */
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-page text-ink antialiased;
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    text-rendering: optimizeLegibility;
+  }
+  [lang="ar"] body {
+    line-height: 1.75;
+  }
+  [lang="ar"] * {
+    letter-spacing: 0 !important;
+  }
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  button, [role="button"], a {
+    -webkit-tap-highlight-color: transparent;
+  }
+  input, select, textarea {
+    font: inherit;
+  }
+  img {
+    user-select: none;
+  }
+}
+
+@layer components {
+  /* Large serif headlines. Arabic needs more line height for its marks. */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    line-height: 1.02;
+  }
+  .display:lang(ar) {
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0;
+  }
+  /* A thin line that draws itself from the start edge. */
+  .rule {
+    height: 1px;
+    background: var(--color-line-strong);
+    transform-origin: left;
+  }
+  [dir="rtl"] .rule {
+    transform-origin: right;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Hide scrollbars on horizontal chip rows while keeping them scrollable. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
